@@ -5,18 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>俄罗斯方块</title>
 <style>
-  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#10131a;color:#e8ecf3;font-family:"Microsoft YaHei","PingFang SC",sans-serif}
+  :root{--bg:#eef1f7;--fg:#1b2233;--board:#ffffff;--border:#b8c1d6;--box:#ffffff;--muted:#5b6785;--grid:#e3e8f2;--btn:#4a7cff;--btn-h:#3a66e6;--key:#d5dcec;--key-fg:#1b2233;--hl:#fff3c4}
+  [data-theme=dark]{--bg:#10131a;--fg:#e8ecf3;--board:#0b0d13;--border:#3a4258;--box:#1a2030;--muted:#8fa0c4;--grid:#161b27;--btn:#4a7cff;--btn-h:#6a92ff;--key:#2b3450;--key-fg:#e8ecf3;--hl:#2c3550}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--fg);font-family:"Microsoft YaHei","PingFang SC",sans-serif;transition:background .2s,color .2s}
   .wrap{display:flex;gap:20px;padding:16px}
-  canvas{background:#0b0d13;border:3px solid #3a4258;border-radius:6px}
+  canvas{background:var(--board);border:3px solid var(--border);border-radius:6px}
   .side{width:170px;display:flex;flex-direction:column;gap:14px}
-  .box{background:#1a2030;border-radius:8px;padding:10px 12px}
-  .box h3{margin:0 0 6px;font-size:14px;color:#8fa0c4;font-weight:normal}
+  .box{background:var(--box);border-radius:8px;padding:10px 12px}
+  .box h3{margin:0 0 6px;font-size:14px;color:var(--muted);font-weight:normal}
   .box .v{font-size:24px;font-weight:bold}
-  button{padding:10px;border:0;border-radius:8px;background:#4a7cff;color:#fff;font-size:16px;cursor:pointer}
-  button:hover{background:#6a92ff}
-  .help{font-size:13px;line-height:1.8;color:#aab4cc}
+  button{padding:10px;border:0;border-radius:8px;background:var(--btn);color:#fff;font-size:16px;cursor:pointer}
+  button:hover{background:var(--btn-h)}
+  .help{font-size:13px;line-height:1.8;color:var(--muted)}
   .mobile{display:none;grid-template-columns:repeat(4,1fr);gap:6px}
-  .mobile button{padding:12px 0;font-size:18px;background:#2b3450}
+  .mobile button{padding:12px 0;font-size:18px;background:var(--key);color:var(--key-fg)}
+  #theme{background:var(--key);color:var(--key-fg);font-size:14px;padding:8px}
+  #board-list{margin:0;padding:0;list-style:none;font-size:13px;line-height:1.9}
+  #board-list li{display:flex;justify-content:space-between;padding:0 4px;border-radius:4px}
+  #board-list li.new{background:var(--hl);font-weight:bold}
+  #board-list li.none{color:var(--muted);justify-content:center}
+  #clear{background:none;color:var(--muted);font-size:12px;padding:4px 0 0;text-decoration:underline}
+  #clear:hover{background:none;color:var(--fg)}
   @media(max-width:560px){.wrap{flex-direction:column;align-items:center}.mobile{display:grid;width:300px}}
 </style>
 </head>
@@ -29,6 +38,8 @@
     <div class="box"><h3>消除行数</h3><div class="v" id="lines">0</div></div>
     <div class="box"><h3>下一个</h3><canvas id="next" width="120" height="90" style="border:0;background:none"></canvas></div>
     <button id="btn">开始游戏</button>
+    <button id="theme"></button>
+    <div class="box"><h3>排行榜 (前 10)</h3><ol id="board-list"></ol><button id="clear">清空记录</button></div>
     <div class="help">← → 移动<br>↑ / X 旋转<br>↓ 加速下落<br>空格 直接落底<br>P 暂停 / 继续</div>
     <div class="mobile">
       <button data-k="left">←</button><button data-k="rot">旋转</button><button data-k="right">→</button><button data-k="drop">落底</button>
@@ -50,6 +61,43 @@ const SHAPES={
   L:[[0,0,7],[7,7,7],[0,0,0]]
 };
 const KEYS=Object.keys(SHAPES);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function setTheme(t,persist){
+  document.documentElement.dataset.theme=t;
+  document.getElementById('theme').textContent=t==='dark'?'☀ 浅色模式':'🌙 深色模式';
+  if(persist)localStorage.setItem('tetris-theme',t);
+}
+setTheme(localStorage.getItem('tetris-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+document.getElementById('theme').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark',true);
+
+const LB_KEY='tetris-leaderboard';
+let lastRank=-1;
+function loadLB(){try{const d=JSON.parse(localStorage.getItem(LB_KEY));return Array.isArray(d)?d:[]}catch{return[]}}
+function saveScore(){
+  if(!score)return;
+  const e={score,lines,level,date:new Date().toLocaleDateString('zh-CN')};
+  const list=loadLB();list.push(e);
+  list.sort((a,b)=>b.score-a.score);
+  const top=list.slice(0,10);
+  localStorage.setItem(LB_KEY,JSON.stringify(top));
+  lastRank=top.indexOf(e);
+}
+function renderLB(){
+  const ol=document.getElementById('board-list'),list=loadLB();
+  ol.innerHTML='';
+  if(!list.length){const li=document.createElement('li');li.className='none';li.textContent='暂无记录';ol.appendChild(li);return}
+  list.forEach((e,i)=>{
+    const li=document.createElement('li');
+    if(i===lastRank&&over)li.className='new';
+    const a=document.createElement('span'),b=document.createElement('span');
+    a.textContent=(i+1)+'. '+e.score;b.textContent=e.date;
+    li.title='等级 '+e.level+' · 消除 '+e.lines+' 行';
+    li.append(a,b);ol.appendChild(li);
+  });
+}
+document.getElementById('clear').onclick=()=>{
+  if(loadLB().length&&confirm('确定清空所有排行榜记录？')){localStorage.removeItem(LB_KEY);lastRank=-1;renderLB()}
+};
 let grid,cur,nextP,score,level,lines,over,paused,running,dropMs,last,acc,raf;
 
 const newGrid=()=>Array.from({length:ROWS},()=>Array(COLS).fill(0));
@@ -66,7 +114,7 @@ function hit(m,x,y){
 }
 function spawn(){
   cur=nextP||randPiece();nextP=randPiece();
-  if(hit(cur.m,cur.x,cur.y)){over=true;running=false;btn.textContent='再来一局'}
+  if(hit(cur.m,cur.x,cur.y)){over=true;running=false;btn.textContent='再来一局';saveScore();renderLB()}
 }
 function lock(){
   cur.m.forEach((row,r)=>row.forEach((v,c)=>{if(v&&cur.y+r>=0)grid[cur.y+r][cur.x+c]=v}));
@@ -100,7 +148,7 @@ function cell(c,x,y,v,a=1){
 }
 function draw(){
   ctx.clearRect(0,0,300,600);
-  ctx.strokeStyle='#161b27';ctx.lineWidth=1;
+  ctx.strokeStyle=css('--grid');ctx.lineWidth=1;
   for(let i=1;i<COLS;i++){ctx.beginPath();ctx.moveTo(i*S,0);ctx.lineTo(i*S,600);ctx.stroke()}
   for(let i=1;i<ROWS;i++){ctx.beginPath();ctx.moveTo(0,i*S);ctx.lineTo(300,i*S);ctx.stroke()}
   grid.forEach((row,y)=>row.forEach((v,x)=>v&&cell(ctx,x,y,v)));
@@ -139,7 +187,7 @@ function loop(t){
 }
 const btn=document.getElementById('btn');
 function start(){
-  grid=newGrid();score=0;level=1;lines=0;over=false;paused=false;running=true;
+  grid=newGrid();score=0;level=1;lines=0;over=false;paused=false;running=true;lastRank=-1;renderLB();
   dropMs=800;acc=0;nextP=null;upd();spawn();btn.textContent='重新开始';btn.blur();
 }
 btn.onclick=start;
@@ -159,6 +207,7 @@ document.addEventListener('keydown',e=>{
 });
 document.querySelectorAll('.mobile button').forEach(b=>b.onclick=()=>act(b.dataset.k));
 grid=newGrid();running=false;last=0;acc=0;score=0;level=1;lines=0;
+renderLB();
 raf=requestAnimationFrame(loop);
 </script>
 </body>
