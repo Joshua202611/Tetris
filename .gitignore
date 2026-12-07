@@ -1,8 +1,24 @@
+# OS files
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Editors / IDEs
 .vscode/
 .idea/
-.claude/
+*.swp
+*~
+
+# Claude Code local settings (CLAUDE.md stays tracked)
+.claude/settings.local.json
+
+# Dependencies (in case a toolchain is added later)
 node_modules/
+
+# Logs
 *.log
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
